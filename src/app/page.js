@@ -1,103 +1,192 @@
-import Image from "next/image";
+'use client'
+import { useEffect, useState } from "react";
+import { io } from "socket.io-client";
 
-export default function Home() {
+export default function ChatApp() {
+  const [message, setMessage] = useState("");
+  const [messages, setMessages] = useState([]);
+  const [isConnected, setIsConnected] = useState(false);
+  const [currentRoom, setCurrentRoom] = useState("");
+  const [availableRooms, setAvailableRooms] = useState(["general", "random"]);
+  const [newRoomName, setNewRoomName] = useState("");
+  const [username, setUsername] = useState("");
+  const [socket, setSocket] = useState(null);
+
+
+  useEffect(() => {
+    // Initialize socket connection
+    fetch("/api/socket").then(() => {
+      const newSocket = io();
+      setSocket(newSocket);
+
+      newSocket.on("connect", () => {
+        console.log("🟢 Connected:", newSocket.id);
+        setIsConnected(true);
+      });
+
+      newSocket.on("message", (msg) => {
+        setMessages((prev) => [...prev, msg]);
+      });
+
+      newSocket.on("room-message", (data) => {
+        if (data.room === currentRoom) {
+          setMessages((prev) => [...prev, data.message]);
+        }
+      });
+
+      newSocket.on("room-created", (room) => {
+        setAvailableRooms(prev => [...prev, room]);
+      });
+
+      newSocket.on('disconnect', () => {
+        setIsConnected(false);
+      });
+
+      return () => {
+        newSocket.disconnect();
+      };
+    });
+  }, []);
+
+
+  const createRoom = () => {
+    if (newRoomName.trim() && !availableRooms.includes(newRoomName)) {
+      socket?.emit("create-room", newRoomName);
+      setAvailableRooms(prev => [...prev, newRoomName]);
+      setNewRoomName("");
+    }
+  };
+
+  const joinRoom = (room) => {
+    if (socket && room !== currentRoom) {
+      // Leave current room if any
+      if (currentRoom) {
+        socket.emit("leave-room", currentRoom);
+      }
+      
+      // Join new room
+      socket.emit("join-room", room);
+      setCurrentRoom(room);
+      setMessages([]); 
+    }
+  };
+
+  const sendMessage = () => {
+    if (message.trim() && currentRoom && socket) {
+      const fullMessage = username ? `${username}: ${message}` : message;
+      
+      socket.emit("send-room-message", {
+        room: currentRoom,
+        message: fullMessage
+      });
+      
+      setMessage("");
+    }
+  };
+
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.js
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+    <div className="min-h-screen bg-gray-100 p-6">
+      <div className="max-w-6xl mx-auto bg-white rounded-lg shadow-md overflow-hidden">
+        <div className="flex flex-col md:flex-row h-[80vh]">
+          {/* Sidebar */}
+          <div className="w-full md:w-1/4 bg-gray-800 text-white p-4">
+            <h1 className="text-xl font-bold mb-6">Chat Rooms</h1>
+            
+            <div className="mb-6">
+              <input
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="Your name"
+                className="w-full p-2 rounded bg-gray-700 text-white mb-2"
+              />
+              <div className="flex flex-col gap-4">
+                <input
+                  type="text"
+                  value={newRoomName}
+                  onChange={(e) => setNewRoomName(e.target.value)}
+                  placeholder="New room name"
+                  className="flex-1 p-2 rounded bg-gray-700 text-white"
+                />
+                <button
+                  onClick={createRoom}
+                  className="bg-green-600 cursor-pointer hover:bg-green-700 text-white px-3 py-2 rounded"
+                  disabled={!newRoomName.trim() || availableRooms.includes(newRoomName)}
+                >
+                  Create
+                </button>
+              </div>
+            </div>
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+            <h2 className="font-bold mb-2">Available Rooms</h2>
+            <ul className="space-y-2">
+              {availableRooms.map((room) => (
+                <li key={room}>
+                  <button
+                    onClick={() => joinRoom(room)}
+                    className={`w-full text-left p-2 rounded cursor-pointer ${
+                      currentRoom === room ? 'bg-blue-600' : 'bg-gray-700 hover:bg-gray-600'
+                    }`}
+                  >
+                    #{room}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Chat Area */}
+          <div className="flex-1 flex flex-col">
+            <div className="p-4 border-b">
+              <h2 className="text-lg font-semibold">
+                {currentRoom ? `Room: ${currentRoom}` : "Select a room"}
+              </h2>
+              <span className={`text-sm ${
+                isConnected ? 'text-green-500' : 'text-red-500'
+              }`}>
+                {isConnected ? 'Online' : 'Offline'}
+              </span>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4">
+              {messages.length === 0 ? (
+                <div className="text-gray-500 text-center py-10">
+                  {currentRoom ? "No messages yet" : "Please join a room to start chatting"}
+                </div>
+              ) : (
+                messages.map((msg, i) => (
+                  <div key={i} className="mb-3">
+                    <div className="bg-gray-100 p-3 rounded-lg">
+                      {msg}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="p-4 border-t">
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  onKeyPress={(e) => e.key === 'Enter' && sendMessage()}
+                  placeholder={`Type your message${currentRoom ? ` in #${currentRoom}` : ''}`}
+                  className="flex-1 p-3 border rounded-lg"
+                  disabled={!currentRoom}
+                />
+                <button
+                  onClick={sendMessage}
+                  className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg disabled:bg-gray-400"
+                  disabled={!message.trim() || !currentRoom}
+                >
+                  Send
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+      </div>
     </div>
   );
 }
